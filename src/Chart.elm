@@ -1,7 +1,7 @@
 module Chart exposing
   ( chart, chartAndPlane
 
-  , Element, bars, series, seriesMap, barsMap
+  , Element, bars, series, seriesHiding, seriesMap, barsMap
   , list, custom
   , Property, bar, scatter, interpolated
   , barMaybe, scatterMaybe, interpolatedMaybe
@@ -84,7 +84,7 @@ In the examples throughout the documentation, I will assume the imports:
 @docs bars, barsMap, bar, barMaybe
 
 ## Scatter and line charts
-@docs series, seriesMap, scatter, scatterMaybe, interpolated, interpolatedMaybe
+@docs series, seriesHiding, seriesMap, scatter, scatterMaybe, interpolated, interpolatedMaybe
 
 ## Stacking, naming, and variation
 @docs Property, stacked, variation, amongst, named, format, formatMaybe
@@ -152,10 +152,12 @@ import Svg.Attributes as SA
 import Svg.Events as SE
 import Html as H
 import Html.Attributes as HA
+import Html.Events as HE
 import Intervals as I
 import Internal.Property as P
 import Time
 import Dict exposing (Dict)
+import Set
 import Internal.Item as Item
 import Internal.Produce as Produce
 import Internal.Legend as Legend
@@ -2309,6 +2311,7 @@ type alias Bars data =
   , grid : Bool
   , x1 : Maybe (data -> Float)
   , x2 : Maybe (data -> Float)
+  , hidden : Set.Set Int
   }
 
 
@@ -2479,6 +2482,23 @@ series toX properties data =
   seriesMap identity toX properties data
 
 
+{-| Like `series`, but with a set of property indices to hide. Hidden series
+are not rendered on the chart but their legends are preserved (use `hiddenLegends`
+on `legendsAt` to dim them). This enables interactive legend toggling for line
+and scatter charts.
+
+    C.seriesHiding model.hidden .x
+      [ C.interpolated .y [] [] |> C.named "Temperature"
+      , C.interpolated .z [] [] |> C.named "Humidity"
+      ]
+      data
+
+-}
+seriesHiding : Set.Set Int -> (data -> Float) -> List (Property data CS.Interpolation CS.Dot) -> List data -> Element data msg
+seriesHiding hiddenSet toX properties data =
+  seriesMapInternal hiddenSet identity toX properties data
+
+
 {-| This is just like `series`, but it maps your `data`. This is useful if you have
 several kinds of data types present in your chart.
 
@@ -2509,18 +2529,30 @@ several kinds of data types present in your chart.
 -}
 seriesMap : (data -> a) -> (data -> Float) -> List (Property data CS.Interpolation CS.Dot) -> List data -> Element a msg
 seriesMap mapData toX properties data =
+  seriesMapInternal Set.empty mapData toX properties data
+
+
+seriesMapInternal : Set.Set Int -> (data -> a) -> (data -> Float) -> List (Property data CS.Interpolation CS.Dot) -> List data -> Element a msg
+seriesMapInternal hiddenSet mapData toX properties data =
   Indexed <| \_ index ->
     let ( newElementIndex, limits, items ) =
           Produce.toDotSeries index toX properties data
 
+        isVisible many =
+          let ident = Item.getIdentification (Many.getMember many) in
+          not (Set.member ident.absoluteIndex hiddenSet)
+
+        visibleItems topLevel localPlane =
+          List.filter isVisible (items topLevel localPlane)
+
         toItems topLevel localPlane =
-          List.concatMap (Many.getMembers >> List.map (Item.map mapData)) (items topLevel localPlane)
+          List.concatMap (Many.getMembers >> List.map (Item.map mapData)) (visibleItems topLevel localPlane)
 
         legends =
           Legend.toDotLegends index properties
     in
     ( SeriesElement (C.foldPosition identity limits) toItems legends <| \topLevel p ->
-        S.g [ SA.class "elm-charts__dot-series" ] (List.map Item.render (items topLevel p))
+        S.g [ SA.class "elm-charts__dot-series" ] (List.map Item.render (visibleItems topLevel p))
           |> S.map never
     , newElementIndex
     )
@@ -2851,10 +2883,33 @@ See live example:
 legendsAt : (C.Axis -> Float) -> (C.Axis -> Float) -> List (Attribute (CS.Legends msg)) -> List (Attribute (CS.Legend msg)) -> Element data msg
 legendsAt toX toY attrs children =
   HtmlElement <| \p legends ->
-    let viewLegend legend =
+    let legsConfig = Helpers.apply attrs IS.defaultLegends
+
+        extraAttrs idx =
+          let clickAttr =
+                case legsConfig.onLegendClick of
+                  Just f ->
+                    [ HE.onClick (f idx), HA.style "cursor" "pointer" ]
+                  Nothing ->
+                    []
+
+              hiddenAttr =
+                if Set.member idx legsConfig.hiddenLegends then
+                  [ HA.style "opacity" "0.35" ]
+                else
+                  []
+          in
+          case clickAttr ++ hiddenAttr of
+            [] -> []
+            combined ->
+              [ Helpers.Attribute (\config -> { config | htmlAttrs = config.htmlAttrs ++ combined }) ]
+
+        viewLegend legend =
           case legend of
-            Legend.BarLegend name barAttrs -> CS.barLegend (CA.title name :: children) barAttrs
-            Legend.LineLegend name interAttrs dotAttrs -> CS.lineLegend (CA.title name :: children) interAttrs dotAttrs
+            Legend.BarLegend idx name barAttrs ->
+              CS.barLegend (CA.title name :: children ++ extraAttrs idx) barAttrs
+            Legend.LineLegend idx name interAttrs dotAttrs ->
+              CS.lineLegend (CA.title name :: children ++ extraAttrs idx) interAttrs dotAttrs
     in
     CS.legendsAt p (toX p.x) (toY p.y) attrs (List.map viewLegend legends)
 

@@ -15,8 +15,8 @@ import Internal.Produce as Produce
 
 
 type Legend
-  = BarLegend String (List (CA.Attribute S.Bar))
-  | LineLegend String (List (CA.Attribute S.Interpolation)) (List (CA.Attribute S.Dot))
+  = BarLegend Int String (List (CA.Attribute S.Bar))
+  | LineLegend Int String (List (CA.Attribute S.Interpolation)) (List (CA.Attribute S.Dot))
 
 
 toBarLegends : Int -> List (CA.Attribute (Produce.Bars data)) -> List (Property data () S.Bar) -> List Legend
@@ -36,7 +36,7 @@ toBarLegends elIndex barsAttrs properties =
             productOrg = toBarConfig attrsOrg
             attrs = if productOrg.border == defaultColor then attrsOrg ++ [ CA.border productOrg.color ] else attrsOrg
         in
-        BarLegend (Maybe.withDefault defaultName prop.tooltipName) attrs
+        BarLegend colorIndex (Maybe.withDefault defaultName prop.tooltipName) attrs
   in
   List.concatMap P.toConfigs properties
     |> List.indexedMap (\propIndex -> toBarLegend (elIndex + propIndex))
@@ -55,7 +55,7 @@ toDotLegends elIndex properties =
             dotAttrs = defaultAttrs ++ prop.presentation
             defaultName = "Property #" ++ String.fromInt (colorIndex + 1)
         in
-        LineLegend (Maybe.withDefault defaultName prop.tooltipName) interAttr dotAttrs
+        LineLegend colorIndex (Maybe.withDefault defaultName prop.tooltipName) interAttr dotAttrs
   in
   List.map P.toConfigs properties
     |> List.concatMap (\ps -> List.map (toDotLegend ps) ps)

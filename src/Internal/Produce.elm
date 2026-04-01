@@ -6,9 +6,9 @@ import Svg as S exposing (Svg)
 import Svg.Attributes as SA
 import Internal.Coordinates as Coord exposing (Point, Position, Limits, Plane)
 import Dict exposing (Dict)
+import Set exposing (Set)
 import Internal.Property as P exposing (Property(..))
 import Chart.Attributes as CA
-import Chart.Events as CE
 import Internal.Svg as S
 import Internal.Helpers as Helpers
 import Internal.Many as M
@@ -25,6 +25,7 @@ type alias Bars data =
   , grid : Bool
   , x1 : Maybe (data -> Float)
   , x2 : Maybe (data -> Float)
+  , hidden : Set Int
   }
 
 
@@ -38,31 +39,42 @@ defaultBars =
   , grid = False
   , x1 = Nothing
   , x2 = Nothing
+  , hidden = Set.empty
   }
 
 
 toBarSeries : Int -> List (CA.Attribute (Bars data)) -> List (Property data () S.Bar) -> List data -> ( Int, List Limits, Plane -> Plane -> List (M.Many (I.One data I.Any)) )
 toBarSeries elementIndex barsAttrs properties data =
   let barsConfig = Helpers.apply barsAttrs defaultBars
-      numOfStacks = if barsConfig.grouped then toFloat (List.length properties) else 1
+      visibleCount =
+        List.indexedMap Tuple.pair properties
+          |> List.filter (\( i, _ ) -> not (Set.member (elementIndex + i) barsConfig.hidden))
+          |> List.length
+      numOfStacks = if barsConfig.grouped then toFloat (max 1 visibleCount) else 1
 
-      forEachStackSeriesConfig bins stackSeriesConfig ( absoluteIndex, stackSeriesConfigIndex, (limits, items) ) =
+      forEachStackSeriesConfig bins stackSeriesConfig acc =
+        if Set.member acc.absoluteIndex barsConfig.hidden then
+          { acc
+            | absoluteIndex = acc.absoluteIndex + (case stackSeriesConfig of
+                NotStacked _ -> 1
+                Stacked configs -> List.length configs)
+          }
+        else
         let ( newLimits, seriesItems ) =
               List.unzip <|
-                case stackSeriesConfig of 
+                case stackSeriesConfig of
                   NotStacked barSeriesConfig ->
-                    [ forEachBarSeriesConfig bins absoluteIndex stackSeriesConfigIndex 1 0 barSeriesConfig ]
+                    [ forEachBarSeriesConfig bins acc.absoluteIndex acc.visibleStackIndex 1 0 barSeriesConfig ]
 
                   Stacked barSeriesConfigs ->
                     let numOfBarsInStack = List.length barSeriesConfigs in
-                    List.indexedMap (forEachBarSeriesConfig bins absoluteIndex stackSeriesConfigIndex numOfBarsInStack) barSeriesConfigs
-        in 
-        ( absoluteIndex + List.length seriesItems
-        , stackSeriesConfigIndex + 1
-        , ( limits ++ List.concat newLimits
-          , \topLevel localPlane -> items topLevel localPlane ++ List.filterMap identity (List.map (\i -> i topLevel localPlane) seriesItems)
-          )
-        )
+                    List.indexedMap (forEachBarSeriesConfig bins acc.absoluteIndex acc.visibleStackIndex numOfBarsInStack) barSeriesConfigs
+        in
+        { absoluteIndex = acc.absoluteIndex + List.length seriesItems
+        , visibleStackIndex = acc.visibleStackIndex + 1
+        , limits = acc.limits ++ List.concat newLimits
+        , items = \topLevel localPlane -> acc.items topLevel localPlane ++ List.filterMap identity (List.map (\i -> i topLevel localPlane) seriesItems)
+        }
 
       forEachBarSeriesConfig bins absoluteIndex stackSeriesConfigIndex numOfBarsInStack barSeriesConfigIndex barSeriesConfig =
         let absoluteIndexNew = absoluteIndex + barSeriesConfigIndex
@@ -168,8 +180,14 @@ toBarSeries elementIndex barsAttrs properties data =
         
   in
   Helpers.withSurround data (toBin barsConfig) |> \bins ->
-    List.foldl (forEachStackSeriesConfig bins) ( elementIndex, 0, ([], \_ _ -> []) ) properties
-    |> (\(newElementIndex, _, (limits,items)) -> ( newElementIndex, limits, items ) )
+    List.foldl (forEachStackSeriesConfig bins)
+      { absoluteIndex = elementIndex
+      , visibleStackIndex = 0
+      , limits = []
+      , items = \_ _ -> []
+      }
+      properties
+    |> (\acc -> ( acc.absoluteIndex, acc.limits, acc.items ) )
 
 
 toBin : Bars data -> Int -> Maybe data -> data -> Maybe data -> { datum : data, start : Float, end : Float }

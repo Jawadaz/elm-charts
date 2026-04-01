@@ -28,7 +28,7 @@ module Chart.Attributes exposing
   , striped, dotted, gradient
 
   -- BAR
-  , ungroup, roundTop, roundBottom, spacing
+  , ungroup, roundTop, roundBottom, spacing, hiddenBars
 
   -- LINES
   , area, size, dashed, break, tickLength, tickDirection
@@ -45,7 +45,7 @@ module Chart.Attributes exposing
   , top, bottom, left, right, center
 
   -- LEGENDS
-  , title, row, column
+  , title, row, column, onLegendClick, hiddenLegends
 
   -- GRID
   , noGrid, withGrid, dotGrid
@@ -94,7 +94,7 @@ below are only guiding.
 @docs striped, dotted, gradient
 
 ## Bar
-@docs ungroup, roundTop, roundBottom, spacing
+@docs ungroup, roundTop, roundBottom, spacing, hiddenBars
 
 ## Lines
 @docs area, size, dashed, break, tickLength, tickDirection
@@ -112,6 +112,7 @@ below are only guiding.
 
 ## Legends
 @docs title, row, column
+@docs onLegendClick, hiddenLegends
 
 ## Grid
 @docs noGrid, withGrid, dotGrid
@@ -129,6 +130,7 @@ below are only guiding.
 
 
 import Time
+import Set exposing (Set)
 import Internal.Coordinates as C
 import Internal.Helpers as Helpers exposing (Attribute(..))
 import Internal.Svg as CS
@@ -743,6 +745,25 @@ ungroup =
     { config | grouped = False }
 
 
+{-| Specify which bar properties (by index) should be hidden. Hidden bars are
+not rendered and their values are excluded from axis scaling. Use together with
+`onLegendClick` and `hiddenLegends` on `legendsAt` to implement interactive
+legend toggling.
+
+    C.bars
+      [ CA.hiddenBars model.hidden ]
+      [ C.bar .y [] |> C.named "Revenue"
+      , C.bar .z [] |> C.named "Costs"
+      ]
+      data
+
+-}
+hiddenBars : Set.Set Int -> Attribute { a | hidden : Set.Set Int }
+hiddenBars set =
+  Attribute <| \config ->
+    { config | hidden = set }
+
+
 {-| -}
 events : x -> Attribute { a | events : x }
 events v =
@@ -1030,6 +1051,38 @@ column : Attribute { a | alignment : CS.Alignment }
 column =
   Attribute <| \config ->
     { config | alignment = CS.Column }
+
+
+{-| Add a click handler to legend items. The `Int` passed to your message is the
+property index of the clicked legend item, matching the order properties were
+declared in `bars` or `series`.
+
+    C.legendsAt .min .max
+      [ CA.onLegendClick LegendClicked ]
+      []
+
+-}
+onLegendClick : (Int -> msg) -> Attribute { a | onLegendClick : Maybe (Int -> msg) }
+onLegendClick f =
+  Attribute <| \config ->
+    { config | onLegendClick = Just f }
+
+
+{-| Specify which legend items are hidden. Hidden legends are rendered with
+reduced opacity. Use this together with `onLegendClick` to implement
+interactive show/hide toggling.
+
+    C.legendsAt .min .max
+      [ CA.onLegendClick LegendClicked
+      , CA.hiddenLegends model.hidden
+      ]
+      []
+
+-}
+hiddenLegends : Set Int -> Attribute { a | hiddenLegends : Set.Set Int }
+hiddenLegends set =
+  Attribute <| \config ->
+    { config | hiddenLegends = set }
 
 
 {-| -}

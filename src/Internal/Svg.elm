@@ -14,6 +14,7 @@ import DOM
 import Time
 import DateFormat as F
 import Dict exposing (Dict)
+import Set
 import Internal.Helpers as Helpers
 
 
@@ -481,6 +482,8 @@ type alias Legends msg =
   , border : String
   , borderWidth : Float
   , htmlAttrs : List (H.Attribute msg)
+  , onLegendClick : Maybe (Int -> msg)
+  , hiddenLegends : Set.Set Int
   }
 
 
@@ -507,6 +510,8 @@ defaultLegends =
   , border = ""
   , borderWidth = 0
   , htmlAttrs = []
+  , onLegendClick = Nothing
+  , hiddenLegends = Set.empty
   }
 
 

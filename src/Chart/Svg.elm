@@ -119,6 +119,7 @@ import DOM
 import Time
 import DateFormat as F
 import Dict exposing (Dict)
+import Set
 import Internal.Helpers as Helpers
 import Internal.Svg
 
@@ -222,6 +223,8 @@ type alias Legends msg =
   , border : String
   , borderWidth : Float
   , htmlAttrs : List (H.Attribute msg)
+  , onLegendClick : Maybe (Int -> msg)
+  , hiddenLegends : Set.Set Int
   }
 
 
